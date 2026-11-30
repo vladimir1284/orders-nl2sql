@@ -21,3 +21,11 @@ what was asked, what was accepted as-is, and what was corrected by me.
   so the cleaning step can be verified against ground truth instead of "looks about right".
 - **Reviewed:** slash dates are always generated as dd/mm, so the cleaning rule "slash = dd/mm"
   is correct by construction; this is documented as an assumption about the source system.
+
+## 4. Cleaning
+- **Accepted:** pure functions (`parse_date`, `parse_amount`, `normalize_country`) + `clean()` that returns
+  clean rows, rejected rows with a reason, and a report. Invariant tested:
+  `clean + rejected + exact_duplicates == input`.
+- **Decisions reviewed:** empty amounts are rejected, never imputed as 0 (would understate revenue);
+  for conflicting `order_id`s the first occurrence wins; negative amounts are rejected.
+- **Test that compares against ground truth:** the generator's manifest must match the cleaning report exactly.
