@@ -1,66 +1,79 @@
-# AI usage log
+# Bitácora de uso de IA
 
-Running log of how AI (Claude Code, model Claude Opus) was used while building this project:
-what was asked, what was accepted as-is, and what was corrected by me.
+Registro de cómo usé la IA (Claude Code, modelo Claude Opus) durante el proyecto: qué le pedí,
+qué acepté tal cual y qué corregí. Escrita a medida que avanzaba, un apartado por commit.
 
-## 1. Design discussion
-- **Asked:** propose an architecture for the test given the target role (Python + data, LLMs, Azure, Postgres).
-- **Accepted:** raw → clean → views layering; `rejected_orders` quarantine instead of silently dropping rows;
-  defense in depth for the SQL (sqlglot allowlist + read-only Postgres role + read-only transaction + timeout).
-- **Changed by me:** AI proposed DuckDB for zero-infra; I chose PostgreSQL because it is what the role uses.
-  AI proposed Claude as LLM; I use DeepSeek (my available account) through its OpenAI-compatible API.
-- **Decided together:** flat `orders` table instead of a star schema (fewer joins = more reliable LLM SQL),
-  "sales" = only `completed` orders, single currency (EUR).
+## 1. Diseño
+- **Pedido:** proponer una arquitectura a partir del enunciado y de la oferta (Python + datos, LLMs,
+  Azure, Postgres).
+- **Aceptado:** capas raw → clean → vistas; tabla de cuarentena `rejected_orders` en vez de borrar filas
+  en silencio; defensa en profundidad para el SQL (allowlist con sqlglot + rol de solo lectura en
+  Postgres + transacción read-only + timeout).
+- **Cambiado por mí:** la IA propuso DuckDB por no necesitar infraestructura; elegí PostgreSQL porque es
+  lo que usa el puesto. Propuso Claude como LLM; uso DeepSeek (la cuenta que tengo) con su API compatible
+  con OpenAI.
+- **Decidido en conjunto:** tabla `orders` plana en vez de modelo estrella (menos joins = SQL del LLM más
+  fiable); "ventas" = solo pedidos `completed`; moneda única (EUR).
 
 ## 2. Scaffold
-- AI's first `uv sync` failed: uv picked Python 3.14 and `pgserver` has no wheel for it. Pinned Python 3.12.
+- El primer `uv sync` falló: uv eligió Python 3.14 y `pgserver` no tiene wheel para esa versión.
+  Fijé Python 3.12.
 
-## 3. Data generator
-- **Asked:** a seeded generator with realistic distributions and deliberate errors.
-- **Accepted:** errors injected on *disjoint* rows plus a `injection_manifest.json` with exact counts,
-  so the cleaning step can be verified against ground truth instead of "looks about right".
-- **Reviewed:** slash dates are always generated as dd/mm, so the cleaning rule "slash = dd/mm"
-  is correct by construction; this is documented as an assumption about the source system.
+## 3. Generador de datos
+- **Pedido:** un generador con semilla, distribuciones realistas y errores deliberados.
+- **Aceptado:** errores inyectados en filas *disjuntas* más un `injection_manifest.json` con los conteos
+  exactos, para verificar la limpieza contra la verdad conocida y no a ojo.
+- **Revisado:** las fechas con barra siempre se generan dd/mm, así que la regla de limpieza
+  "barra = dd/mm" es correcta por construcción; está documentada como supuesto sobre la fuente.
 
-## 4. Cleaning
-- **Accepted:** pure functions (`parse_date`, `parse_amount`, `normalize_country`) + `clean()` that returns
-  clean rows, rejected rows with a reason, and a report. Invariant tested:
-  `clean + rejected + exact_duplicates == input`.
-- **Decisions reviewed:** empty amounts are rejected, never imputed as 0 (would understate revenue);
-  for conflicting `order_id`s the first occurrence wins; negative amounts are rejected.
-- **Test that compares against ground truth:** the generator's manifest must match the cleaning report exactly.
+## 4. Limpieza
+- **Aceptado:** funciones puras (`parse_date`, `parse_amount`, `normalize_country`) y `clean()`, que
+  devuelve filas limpias, filas rechazadas con motivo y un informe. Invariante testeado:
+  `limpias + rechazadas + duplicados exactos == entrada`.
+- **Decisiones revisadas:** importes vacíos se rechazan, nunca se imputa 0 (infravaloraría ventas); en
+  `order_id` repetidos gana la primera aparición; importes negativos se rechazan.
+- **Test contra la verdad conocida:** el informe de limpieza debe coincidir exactamente con el manifiesto
+  del generador.
 
-## 5. Schema, views, reader role, loader
-- **Caught on review of real output:** the AI's Pareto(α=1.3) customer weights put 723 of 1152 orders on a
-  single customer, making the top-10 view meaningless. Switched to a lognormal (max customer ≈ 8% of orders).
-  Lesson: the manifest test passed, but only looking at the business output revealed the problem.
-- **Verified manually** that the `nl_reader` role is blocked by Postgres itself (not just by the validator):
-  `raw_orders`/`rejected_orders` → permission denied, `CREATE TABLE` → read-only transaction,
+## 5. Esquema, vistas, rol de lectura y loader
+- **Detectado al revisar la salida real:** los pesos Pareto(α=1,3) que propuso la IA ponían 723 de 1.152
+  pedidos en un único cliente, y la vista top 10 no tenía sentido. Cambiado a una lognormal (el cliente
+  más grande ≈ 8% de los pedidos). Lección: el test del manifiesto pasaba; solo mirar el resultado de
+  negocio reveló el problema.
+- **Verificado a mano** que el rol `nl_reader` lo bloquea Postgres por sí mismo, no solo el validador:
+  `raw_orders`/`rejected_orders` → permission denied, `CREATE TABLE` → transacción read-only,
   `pg_read_file` → permission denied, `pg_sleep(6)` → statement timeout.
 
-## 6. SQL validator
-- **Approach:** before writing it, I had the AI probe how sqlglot actually parses each edge case
-  (data-modifying CTEs, `SELECT INTO`, `FOR UPDATE`, `COPY`, table functions, `query_to_xml`)
-  instead of trusting its memory of the AST.
-- **Accepted:** single statement; root must be SELECT/UNION; walk the whole tree for DML/DDL nodes
-  (Postgres allows `WITH x AS (DELETE ... RETURNING *) SELECT ...`); table allowlist with CTE names excluded;
-  function denylist (`pg_*`, `dblink`, `*_to_xml`, `set_config`...); LIMIT forced to ≤ 500.
-- **Known limitation, accepted on purpose:** a function denylist is never complete. That is why the
-  read-only role is the real boundary (e.g. `query_to_xml('select * from raw_orders')` would also fail
-  at the DB with permission denied).
-- **Fixed:** one test used `match=""`, which always passes. Pytest warned about it; it now checks the parse error.
+## 6. Validador SQL
+- **Enfoque:** antes de escribirlo, hice que la IA comprobara cómo parsea sqlglot cada caso límite
+  (CTEs que modifican datos, `SELECT INTO`, `FOR UPDATE`, `COPY`, funciones de tabla, `query_to_xml`)
+  en vez de fiarme de su memoria del AST.
+- **Aceptado:** una sola sentencia; raíz SELECT/UNION; recorrer todo el árbol buscando DML/DDL (Postgres
+  permite `WITH x AS (DELETE ... RETURNING *) SELECT ...`); allowlist de tablas excluyendo nombres de CTE;
+  denylist de funciones (`pg_*`, `dblink`, `*_to_xml`, `set_config`...); LIMIT forzado a ≤ 500.
+- **Limitación aceptada a propósito:** una denylist de funciones nunca es completa. Por eso la barrera
+  real es el rol de solo lectura (`query_to_xml('select * from raw_orders')` también fallaría en la base
+  de datos con permission denied).
+- **Corregido:** un test usaba `match=""`, que siempre pasa. Pytest avisó; ahora comprueba el error de
+  parseo.
 
-## 7. LLM client and /ask endpoint
-- **Accepted:** `SQLGenerator` protocol + `OpenAICompatibleGenerator` (DeepSeek via `base_url`; the same
-  class works with OpenAI or Azure OpenAI). JSON mode, temperature 0, schema + business rules + real data
-  date range + today's date in the system prompt, so "marzo" without a year is resolved and reported in
-  `assumptions`.
-- **Accepted:** one retry where the validator's rejection reason is sent back to the LLM.
-  DB execution errors are *not* retried (kept simple; listed under "more time").
-- **Accepted:** explicit error contract: 502 LLM unavailable, 503 LLM not configured / DB down,
-  422 invalid LLM output after retry or unanswerable question, 400 query failed.
-- **Corrected:** a test expected revenue as a float; Pydantic v2 returns `Decimal` as a string. I kept the
-  string (exact money values) and fixed the test instead of converting to float.
-- **Tests:** endpoint tests use a fake LLM and a fake executor through `app.dependency_overrides`;
-  integration tests run against real Postgres and also prove the DB role blocks hidden tables
-  even when the validator is bypassed.
+## 7. Cliente LLM y endpoint /ask
+- **Aceptado:** protocolo `SQLGenerator` + `OpenAICompatibleGenerator` (DeepSeek vía `base_url`; la misma
+  clase sirve para OpenAI o Azure OpenAI). Modo JSON, temperature 0; el prompt de sistema incluye el
+  esquema, las reglas de negocio, el rango real de fechas y la fecha de hoy, para resolver «marzo» sin año
+  y explicarlo en `assumptions`.
+- **Aceptado:** un reintento en el que se devuelve al LLM el motivo del rechazo. Los errores de ejecución
+  en la base de datos *no* se reintentan (lo mantuve simple; está en "con más tiempo").
+- **Aceptado:** contrato de errores explícito: 502 LLM no disponible, 503 LLM sin configurar o base de
+  datos caída, 422 salida inválida tras el reintento o pregunta sin respuesta, 400 consulta fallida.
+- **Corregido:** un test esperaba el importe como float; Pydantic v2 devuelve `Decimal` como string.
+  Mantuve el string (importes exactos) y corregí el test en vez de convertir a float.
+- **Tests:** los del endpoint usan un LLM y un executor falsos vía `app.dependency_overrides`; los de
+  integración corren contra Postgres real y demuestran que el rol bloquea las tablas ocultas aunque se
+  salte el validador.
+
+## 8. CI y README
+- GitHub Actions: Postgres 16 como service container, ruff (lint + formato), generar y cargar datos,
+  pytest. El LLM siempre está simulado en CI; la key nunca está en el repositorio.
+- README escrito con la IA a partir de esta bitácora; revisé las decisiones y marqué como ilustrativa la
+  respuesta de ejemplo de `/ask`, porque no la generé con el LLM real en el momento de escribirla.
