@@ -37,3 +37,15 @@ what was asked, what was accepted as-is, and what was corrected by me.
 - **Verified manually** that the `nl_reader` role is blocked by Postgres itself (not just by the validator):
   `raw_orders`/`rejected_orders` → permission denied, `CREATE TABLE` → read-only transaction,
   `pg_read_file` → permission denied, `pg_sleep(6)` → statement timeout.
+
+## 6. SQL validator
+- **Approach:** before writing it, I had the AI probe how sqlglot actually parses each edge case
+  (data-modifying CTEs, `SELECT INTO`, `FOR UPDATE`, `COPY`, table functions, `query_to_xml`)
+  instead of trusting its memory of the AST.
+- **Accepted:** single statement; root must be SELECT/UNION; walk the whole tree for DML/DDL nodes
+  (Postgres allows `WITH x AS (DELETE ... RETURNING *) SELECT ...`); table allowlist with CTE names excluded;
+  function denylist (`pg_*`, `dblink`, `*_to_xml`, `set_config`...); LIMIT forced to ≤ 500.
+- **Known limitation, accepted on purpose:** a function denylist is never complete. That is why the
+  read-only role is the real boundary (e.g. `query_to_xml('select * from raw_orders')` would also fail
+  at the DB with permission denied).
+- **Fixed:** one test used `match=""`, which always passes. Pytest warned about it; it now checks the parse error.
