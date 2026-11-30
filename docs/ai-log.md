@@ -29,3 +29,11 @@ what was asked, what was accepted as-is, and what was corrected by me.
 - **Decisions reviewed:** empty amounts are rejected, never imputed as 0 (would understate revenue);
   for conflicting `order_id`s the first occurrence wins; negative amounts are rejected.
 - **Test that compares against ground truth:** the generator's manifest must match the cleaning report exactly.
+
+## 5. Schema, views, reader role, loader
+- **Caught on review of real output:** the AI's Pareto(α=1.3) customer weights put 723 of 1152 orders on a
+  single customer, making the top-10 view meaningless. Switched to a lognormal (max customer ≈ 8% of orders).
+  Lesson: the manifest test passed, but only looking at the business output revealed the problem.
+- **Verified manually** that the `nl_reader` role is blocked by Postgres itself (not just by the validator):
+  `raw_orders`/`rejected_orders` → permission denied, `CREATE TABLE` → read-only transaction,
+  `pg_read_file` → permission denied, `pg_sleep(6)` → statement timeout.
