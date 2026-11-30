@@ -49,3 +49,18 @@ what was asked, what was accepted as-is, and what was corrected by me.
   read-only role is the real boundary (e.g. `query_to_xml('select * from raw_orders')` would also fail
   at the DB with permission denied).
 - **Fixed:** one test used `match=""`, which always passes. Pytest warned about it; it now checks the parse error.
+
+## 7. LLM client and /ask endpoint
+- **Accepted:** `SQLGenerator` protocol + `OpenAICompatibleGenerator` (DeepSeek via `base_url`; the same
+  class works with OpenAI or Azure OpenAI). JSON mode, temperature 0, schema + business rules + real data
+  date range + today's date in the system prompt, so "marzo" without a year is resolved and reported in
+  `assumptions`.
+- **Accepted:** one retry where the validator's rejection reason is sent back to the LLM.
+  DB execution errors are *not* retried (kept simple; listed under "more time").
+- **Accepted:** explicit error contract: 502 LLM unavailable, 503 LLM not configured / DB down,
+  422 invalid LLM output after retry or unanswerable question, 400 query failed.
+- **Corrected:** a test expected revenue as a float; Pydantic v2 returns `Decimal` as a string. I kept the
+  string (exact money values) and fixed the test instead of converting to float.
+- **Tests:** endpoint tests use a fake LLM and a fake executor through `app.dependency_overrides`;
+  integration tests run against real Postgres and also prove the DB role blocks hidden tables
+  even when the validator is bypassed.
