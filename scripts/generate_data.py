@@ -1,6 +1,6 @@
 """Generate a synthetic, intentionally dirty orders CSV.
 
-Realistic base data first (fixed customer->country, Pareto-like spend, seasonality),
+Realistic base data first (fixed customer->country, long-tailed lognormal spend, seasonality),
 then known errors are injected on disjoint rows so the cleaning step can be checked
 against an exact manifest of what was injected.
 
@@ -121,7 +121,7 @@ def make_customers(rng: random.Random, n: int) -> list[Customer]:
     countries = list(COUNTRIES)
     c_weights = [COUNTRIES[c][0] for c in countries]
     return [
-        Customer(name, rng.choices(countries, c_weights)[0], rng.paretovariate(1.3))
+        Customer(name, rng.choices(countries, c_weights)[0], rng.lognormvariate(0, 0.9))
         for name in sorted(names)
     ]
 
