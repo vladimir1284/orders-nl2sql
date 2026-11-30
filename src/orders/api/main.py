@@ -47,6 +47,7 @@ class AskResponse(BaseModel):
     columns: list[str]
     rows: list[dict[str, Any]]
     row_count: int
+    truncated: bool = Field(description="True if the result had more rows than the row cap.")
     attempts: int
 
 
@@ -117,7 +118,8 @@ def ask(
 
         last_sql = answer.sql
         try:
-            safe_sql = validate_sql(answer.sql, max_rows=get_settings().max_rows)
+            # one extra row lets the executor detect (and report) truncation
+            safe_sql = validate_sql(answer.sql, max_rows=get_settings().max_rows + 1)
         except SQLValidationError as e:
             logger.info("attempt %d rejected: %s | sql=%s", attempt, e, answer.sql)
             feedback = f"{e} SQL was: {answer.sql}"
@@ -135,6 +137,7 @@ def ask(
             columns=result.columns,
             rows=result.rows,
             row_count=len(result.rows),
+            truncated=result.truncated,
             attempts=attempt,
         )
 

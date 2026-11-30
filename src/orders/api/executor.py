@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any, Protocol
 
 import psycopg
@@ -17,6 +18,14 @@ class QueryExecutionError(Exception):
 class QueryResult:
     columns: list[str]
     rows: list[dict[str, Any]]
+    truncated: bool = False  # more rows existed than max_rows
+
+
+def _normalize(value: Any) -> Any:
+    """Integer-valued NUMERICs (e.g. SUM(bigint)) become int; other Decimals stay exact."""
+    if isinstance(value, Decimal) and value.is_finite() and value.as_tuple().exponent >= 0:
+        return int(value)
+    return value
 
 
 class QueryExecutor(Protocol):
@@ -26,6 +35,8 @@ class QueryExecutor(Protocol):
 
 
 class PostgresExecutor:
+    """Runs SQL whose LIMIT is at most max_rows + 1, so truncation can be detected."""
+
     def __init__(self, reader_url: str, max_rows: int = 500, timeout: str = "5s"):
         self._url = reader_url
         self._max_rows = max_rows
@@ -42,8 +53,14 @@ class PostgresExecutor:
                 cur.execute("SELECT set_config('statement_timeout', %s, true)", (self._timeout,))
                 cur.execute(sql)
                 columns = [d.name for d in cur.description or []]
-                rows = [dict(zip(columns, r, strict=True)) for r in cur.fetchmany(self._max_rows)]
-                return QueryResult(columns=columns, rows=rows)
+                fetched = cur.fetchmany(self._max_rows + 1)
+                rows = [
+                    {c: _normalize(v) for c, v in zip(columns, r, strict=True)}
+                    for r in fetched[: self._max_rows]
+                ]
+                return QueryResult(
+                    columns=columns, rows=rows, truncated=len(fetched) > self._max_rows
+                )
         except psycopg.Error as e:
             primary = e.diag.message_primary if e.diag else None
             raise QueryExecutionError(primary or type(e).__name__) from e

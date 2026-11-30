@@ -14,7 +14,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from orders.api.executor import PostgresExecutor, QueryExecutionError, QueryResult
+from orders.api.executor import PostgresExecutor, QueryExecutionError, QueryResult, _normalize
 from orders.api.llm import (
     DataContext,
     LLMAnswer,
@@ -90,7 +90,9 @@ def test_ask_happy_path(executor):
     assert body["rows"] == [{"revenue": "7447.25"}]  # Decimal kept exact, as string
     assert body["assumptions"] == "Marzo de 2025"
     assert body["attempts"] == 1
-    assert body["sql"].endswith("LIMIT 500")  # validator output is what gets executed
+    # validator output is what gets executed; cap + 1 so truncation can be detected
+    assert body["sql"].endswith("LIMIT 501")
+    assert body["truncated"] is False
     assert executor.executed == [body["sql"]]
     assert gen.calls[0]["context"].max_date == date(2025, 12, 31)
 
@@ -182,6 +184,21 @@ def test_prompt_includes_data_range_and_feedback():
     assert "Table not allowed: raw_orders." in messages[-1]["content"]
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (Decimal("135"), 135),  # SUM(bigint) comes back as NUMERIC
+        (Decimal("0"), 0),
+        (Decimal("7447.25"), Decimal("7447.25")),  # money stays exact
+        (Decimal("7447.00"), Decimal("7447.00")),
+        ("ES", "ES"),
+    ],
+)
+def test_normalize_integer_numerics(value, expected):
+    result = _normalize(value)
+    assert result == expected and type(result) is type(expected)
+
+
 # --- integration with a real PostgreSQL --------------------------------------------------
 
 
@@ -223,3 +240,19 @@ def test_reader_role_blocks_even_if_validator_is_bypassed(pg_executor, sql):
     """Second layer: the DB role itself refuses, independently of the validator."""
     with pytest.raises(QueryExecutionError):
         pg_executor.run(sql)
+
+
+def test_ask_reports_truncation_with_real_database(pg_executor):
+    gen = FakeGenerator(LLMAnswer(sql="SELECT order_id FROM orders ORDER BY order_id"))
+    body = ask(make_client(gen, pg_executor), "dame todos los pedidos").json()
+
+    assert body["row_count"] == get_settings().max_rows
+    assert body["truncated"] is True
+
+
+def test_ask_sum_of_counts_is_integer_with_real_database(pg_executor):
+    gen = FakeGenerator(LLMAnswer(sql="SELECT sum(orders) AS n FROM v_sales_by_month_country"))
+    body = ask(make_client(gen, pg_executor)).json()
+
+    assert isinstance(body["rows"][0]["n"], int)
+    assert body["truncated"] is False
