@@ -14,3 +14,10 @@ what was asked, what was accepted as-is, and what was corrected by me.
 
 ## 2. Scaffold
 - AI's first `uv sync` failed: uv picked Python 3.14 and `pgserver` has no wheel for it. Pinned Python 3.12.
+
+## 3. Data generator
+- **Asked:** a seeded generator with realistic distributions and deliberate errors.
+- **Accepted:** errors injected on *disjoint* rows plus a `injection_manifest.json` with exact counts,
+  so the cleaning step can be verified against ground truth instead of "looks about right".
+- **Reviewed:** slash dates are always generated as dd/mm, so the cleaning rule "slash = dd/mm"
+  is correct by construction; this is documented as an assumption about the source system.
