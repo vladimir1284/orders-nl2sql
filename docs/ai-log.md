@@ -76,4 +76,12 @@ qué acepté tal cual y qué corregí. Escrita a medida que avanzaba, un apartad
 - GitHub Actions: Postgres 16 como service container, ruff (lint + formato), generar y cargar datos,
   pytest. El LLM siempre está simulado en CI; la key nunca está en el repositorio.
 - README escrito con la IA a partir de esta bitácora; revisé las decisiones y marqué como ilustrativa la
-  respuesta de ejemplo de `/ask`, porque no la generé con el LLM real en el momento de escribirla.
+  respuesta de ejemplo de `/ask`, porque no la generé con el LLM real en el momento de escribirla (después se sustituyó por la salida real; ver apartado 9).
+
+## 9. Pruebas con el LLM real
+- **Pedido:** probar la API en vivo con DeepSeek con preguntas analíticas, ambiguas y maliciosas, y
+  cruzar las cifras con consultas directas a Postgres.
+- **Resultado:** 10/10 analíticas correctas y 8/8 maliciosas rechazadas con 422. Todos los rechazos los
+  hizo el propio LLM, así que el validador y el rol no se ejercitaron en vivo; siguen cubiertos por tests.
+- **Fallos encontrados por la IA y corregidos:** truncado silencioso a 500 filas (ahora se piden 501 y se
+  devuelve `truncated`) y `SUM(bigint)` serializado como string (los `Decimal` enteros pasan a `int`).

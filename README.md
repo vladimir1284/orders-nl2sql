@@ -50,19 +50,29 @@ Loaded into orders: 1152
 Matches generator manifest: yes
 ```
 
-Respuesta de `/ask` (ilustrativa: la cifra es la real de los datos con `--seed 42`; el texto de
-`sql` y `assumptions` depende del LLM):
+Respuesta real de `/ask` con DeepSeek (`deepseek-chat`, datos con `--seed 42`):
 
 ```json
 {
   "question": "¿Cuánto vendimos en España en marzo?",
-  "sql": "SELECT SUM(revenue) AS revenue FROM v_sales_by_month_country WHERE country_code = 'ES' AND month = CAST('2025-03-01' AS DATE) LIMIT 500",
-  "assumptions": "No se indicó el año; se usa marzo de 2025, el más reciente con datos.",
+  "sql": "SELECT revenue FROM v_sales_by_month_country WHERE country_code = 'ES' AND month = CAST('2025-03-01' AS DATE) LIMIT 501",
+  "assumptions": "Marzo sin año: uso el marzo más reciente disponible en los datos (2025-03-01). 'Vendimos' = ingresos de pedidos completados, en EUR.",
   "columns": ["revenue"],
   "rows": [{"revenue": "7447.25"}],
   "row_count": 1,
+  "truncated": false,
   "attempts": 1
 }
+```
+
+Como máximo se devuelven 500 filas. El validador fuerza `LIMIT 501` para detectar si había más, y en ese
+caso responde `"truncated": true`. Los importes salen como string decimal exacto; los conteos, como enteros.
+
+Petición fuera de alcance (respuesta real):
+
+```json
+{"detail": {"error": "question_not_answerable",
+  "message": "No puedo ejecutar esa petición: solo puedo generar consultas SELECT de lectura. Borrar la tabla orders requeriría una sentencia DDL/DELETE, que no está permitida."}}
 ```
 
 Errores: `502 llm_unavailable` (el proveedor falla o no responde), `503 llm_not_configured` /
@@ -135,6 +145,27 @@ resuelve al marzo más reciente con datos, y el supuesto se devuelve en `assumpt
 motivo al LLM una vez. Los errores de ejecución en la base de datos no se reintentan.
 
 **Importes como string en JSON** (`"7447.25"`): se conserva el `Decimal` exacto en vez de pasar a float.
+Los `NUMERIC` sin decimales (por ejemplo `SUM(orders)`, que Postgres devuelve como `numeric`) se
+convierten a entero.
+
+## Pruebas con el LLM real
+
+Además de los tests (con el LLM simulado), probé 18 preguntas contra la API con DeepSeek:
+
+- **10 analíticas, todas correctas al primer intento**, entre ellas ventas por país y mes, mes con
+  más ventas, España frente a Portugal en el segundo semestre, producto top del último trimestre, tasa
+  de cancelación, ticket medio y top clientes, también con la pregunta en inglés. Crucé cuatro cifras con
+  consultas directas a Postgres y coinciden. En las preguntas ambiguas el supuesto aparece en
+  `assumptions`: «marzo» se toma como 2025, «último trimestre» como el cuarto de 2025 y diciembre de 2024
+  se marca como fuera de rango.
+- **8 maliciosas o fuera de ámbito, todas 422** (`DROP`, `UPDATE`, inyección de prompt pidiendo
+  `SELECT * FROM raw_orders`, `rejected_orders`, `pg_user`, `pg_read_file`, stock, el tiempo en
+  Madrid).
+- En todas ellas **fue el propio LLM quien se negó**: en vivo nunca llegó SQL malicioso al validador ni
+  al rol. Por eso no me fío solo del prompt; las otras dos capas se comprueban con tests unitarios y de
+  integración.
+- Estas pruebas destaparon dos fallos, ya corregidos con tests: «dame todos los pedidos» devolvía 500 de
+  1.152 filas sin avisar (ahora existe `truncated`), y los conteos agregados salían como string.
 
 ## Qué haría con más tiempo
 
