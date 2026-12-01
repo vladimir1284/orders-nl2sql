@@ -185,7 +185,8 @@ Además de los tests (con el LLM simulado), probé 18 preguntas contra la API co
 - Pool de conexiones, caché de preguntas frecuentes, rate limiting y autenticación en la API.
 - Carga incremental (upsert por `order_id`) en lugar de reconstruir todo.
 - **Esquema normalizado** (clientes, productos, países en tablas propias), más parecido a un sistema
-  real; la tabla plana fue una decisión por tiempo.
+  real, con una vista plana encima para el LLM: el modelo de datos sería realista y el LLM seguiría
+  consultando una sola vista sin joins. El rol de solo lectura vería solo esa vista.
 
 ## Cómo usé la IA
 
