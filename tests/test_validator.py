@@ -43,6 +43,14 @@ def test_valid_queries_pass(sql):
         ("SELECT pg_sleep(10)", "Function not allowed"),
         ("SELECT query_to_xml('select * from raw_orders', true, true, '')", "Function not allowed"),
         ("SELECT set_config('statement_timeout', '0', false)", "Function not allowed"),
+        # Quoted identifiers must not bypass the function blocklist.
+        ('SELECT "pg_sleep"(10)', "Function not allowed"),
+        ('SELECT "pg_catalog"."pg_sleep"(10)', "Function not allowed"),
+        ('SELECT U&"pg_sleep"(10)', "Function not allowed"),
+        ("SELECT \"query_to_xml\"('select 1', true, true, '')", "Function not allowed"),
+        # sqlglot maps version() to exp.CurrentVersion (sql_name current_version).
+        ("SELECT version()", "Function not allowed"),
+        ('SELECT "version"()', "Function not allowed"),
         ("SELECT * FROM generate_series(1, 10)", "Table functions"),
         ("COPY orders TO '/tmp/out.csv'", "Only SELECT"),
         ("SELEC * FROM orders", "could not be parsed"),

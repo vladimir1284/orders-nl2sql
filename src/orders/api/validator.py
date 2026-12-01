@@ -47,6 +47,7 @@ FORBIDDEN_FUNCTIONS = frozenset(
         "database_to_xml",
         "schema_to_xml",
         "version",
+        "current_version",  # sqlglot parses version() into exp.CurrentVersion
         "inet_server_addr",
     }
 )
@@ -60,7 +61,8 @@ class SQLValidationError(ValueError):
 
 def _function_name(func: exp.Func) -> str:
     if isinstance(func, exp.Anonymous):
-        return str(func.this).lower()
+        # .name strips identifier quoting, so "pg_sleep"(1) is caught like pg_sleep(1).
+        return func.name.lower()
     return func.sql_name().lower()
 
 
