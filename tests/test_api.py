@@ -234,12 +234,31 @@ def test_ask_end_to_end_with_real_database(pg_executor):
         "SELECT count(*) FROM rejected_orders",
         "CREATE TABLE stolen AS SELECT * FROM orders",
         "SELECT pg_read_file('/etc/passwd')",
+        "SELECT pg_ls_dir('.')",
+        "SELECT lo_import('/etc/passwd')",
+        "SELECT lo_export(1, '/tmp/out')",
+        "SELECT query_to_xml('select * from raw_orders', true, true, '')",
+        "SELECT current_setting('data_directory')",
     ],
 )
 def test_reader_role_blocks_even_if_validator_is_bypassed(pg_executor, sql):
     """Second layer: the DB role itself refuses, independently of the validator."""
     with pytest.raises(QueryExecutionError):
         pg_executor.run(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT pg_sleep(3)",
+        # Changing the timeout inside the query does not disarm the running statement's timer.
+        "SELECT set_config('statement_timeout', '0', false), pg_sleep(3)",
+    ],
+)
+def test_statement_timeout_cancels_slow_queries(pg_executor, sql):
+    fast = PostgresExecutor(get_settings().reader_database_url, timeout="500ms")
+    with pytest.raises(QueryExecutionError, match="statement timeout"):
+        fast.run(sql)
 
 
 def test_ask_reports_truncation_with_real_database(pg_executor):
