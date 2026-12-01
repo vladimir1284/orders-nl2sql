@@ -101,9 +101,9 @@ desarrollo sin Docker uso `pgserver`.
 
 **Tres capas: `raw_orders` → `orders` / `rejected_orders` → vistas.** El CSV se guarda tal cual, todo
 `TEXT`, para tener trazabilidad: cada fila limpia o rechazada apunta a su `source_row`. Es el patrón
-bronze/silver/gold a escala mínima. Tabla plana en vez de modelo estrella: con un solo hecho y tres
-dimensiones triviales, la estrella solo añade joins que el LLM puede equivocar. También pesó el tiempo
-disponible: un esquema normalizado más realista queda en "Qué haría con más tiempo".
+bronze/silver/gold a escala mínima. Tabla plana en vez de un esquema normalizado: con clientes, productos
+y países triviales, separarlos en tablas solo añade joins que el LLM puede equivocar. También pesó el
+tiempo disponible: el esquema normalizado, más realista, queda en "Qué haría con más tiempo".
 
 **Limpieza: nada se pierde en silencio.**
 - Duplicados exactos: se eliminan (no aportan información) y se cuentan.
