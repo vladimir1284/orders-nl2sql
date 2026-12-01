@@ -96,12 +96,14 @@ Errores: `502 llm_unavailable` (el proveedor falla o no responde), `503 llm_not_
 ## Decisiones
 
 **PostgreSQL**, no DuckDB ni SQLite: es lo que se usa en producción para este tipo de sistema, y permite
-una barrera de seguridad real con roles y permisos. Para desarrollo sin Docker uso `pgserver`.
+una barrera de seguridad real con roles y permisos. Además es con lo que tengo experiencia. Para
+desarrollo sin Docker uso `pgserver`.
 
 **Tres capas: `raw_orders` → `orders` / `rejected_orders` → vistas.** El CSV se guarda tal cual, todo
 `TEXT`, para tener trazabilidad: cada fila limpia o rechazada apunta a su `source_row`. Es el patrón
 bronze/silver/gold a escala mínima. Tabla plana en vez de modelo estrella: con un solo hecho y tres
-dimensiones triviales, la estrella solo añade joins que el LLM puede equivocar.
+dimensiones triviales, la estrella solo añade joins que el LLM puede equivocar. También pesó el tiempo
+disponible: un esquema normalizado más realista queda en "Qué haría con más tiempo".
 
 **Limpieza: nada se pierde en silencio.**
 - Duplicados exactos: se eliminan (no aportan información) y se cuentan.
@@ -182,6 +184,8 @@ Además de los tests (con el LLM simulado), probé 18 preguntas contra la API co
   for PostgreSQL, secretos en Key Vault y trazas con OpenTelemetry/Application Insights.
 - Pool de conexiones, caché de preguntas frecuentes, rate limiting y autenticación en la API.
 - Carga incremental (upsert por `order_id`) en lugar de reconstruir todo.
+- **Esquema normalizado** (clientes, productos, países en tablas propias), más parecido a un sistema
+  real; la tabla plana fue una decisión por tiempo.
 
 ## Cómo usé la IA
 
@@ -193,7 +197,9 @@ a paso, está en [`docs/ai-log.md`](docs/ai-log.md). Resumen:
 - **Qué acepté:** la separación en capas raw/clean/rejected, el manifiesto del generador para verificar
   la limpieza contra la verdad conocida, y la defensa en profundidad para el SQL.
 - **Qué cambié o corregí:**
-  - Propuso DuckDB y Claude; elegí PostgreSQL por el puesto y DeepSeek porque es la cuenta que tengo.
+  - Propuso DuckDB y Claude; elegí PostgreSQL porque es con lo que me siento cómodo (y lo que usa el
+    puesto) y DeepSeek porque es el único LLM al que tengo acceso por API.
+  - Acepté la tabla plana por tiempo; un esquema normalizado queda en "con más tiempo".
   - Su generador concentraba el 63% de los pedidos en un único cliente (Pareto demasiado agresivo).
     Los tests pasaban; lo vi revisando el top 10 real y lo cambié a una lognormal.
   - Un test usaba `match=""`, que siempre pasa; lo hice comprobar el error real.
@@ -201,4 +207,6 @@ a paso, está en [`docs/ai-log.md`](docs/ai-log.md). Resumen:
   - Verifiqué a mano, con el rol `nl_reader`, que Postgres bloquea las tablas ocultas, la escritura,
     `pg_read_file` y `pg_sleep`, en lugar de fiarme solo del validador.
 
-Tiempo invertido: **_(completar)_**.
+Tiempo invertido: **unas 3 horas**: 1 h 30 min desarrollando con el agente, 30 min replicando el
+proyecto a mano en mi ordenador siguiendo este README, y 1 h revisando el código para entenderlo todo
+y detectar cualquier cosa rara.

@@ -4,16 +4,28 @@ Registro de cómo usé la IA (Claude Code, modelo Claude Opus) durante el proyec
 qué acepté tal cual y qué corregí. Escrita a medida que avanzaba, un apartado por commit.
 
 ## 1. Diseño
-- **Pedido:** proponer una arquitectura a partir del enunciado y de la oferta (Python + datos, LLMs,
-  Azure, Postgres).
+- **Pedido:** el primer prompt llevaba el enunciado de la prueba y el perfil de la vacante (Python +
+  datos, LLMs, Azure, Postgres), y le pedí discutir el diseño en plan mode antes de escribir código.
 - **Aceptado:** capas raw → clean → vistas; tabla de cuarentena `rejected_orders` en vez de borrar filas
   en silencio; defensa en profundidad para el SQL (allowlist con sqlglot + rol de solo lectura en
-  Postgres + transacción read-only + timeout).
-- **Cambiado por mí:** la IA propuso DuckDB por no necesitar infraestructura; elegí PostgreSQL porque es
-  lo que usa el puesto. Propuso Claude como LLM; uso DeepSeek (la cuenta que tengo) con su API compatible
-  con OpenAI.
-- **Decidido en conjunto:** tabla `orders` plana en vez de modelo estrella (menos joins = SQL del LLM más
-  fiable); "ventas" = solo pedidos `completed`; moneda única (EUR).
+  Postgres + transacción read-only + timeout); pandas para la limpieza, que es con lo que tengo
+  experiencia (lo usé al migrar el motor de comisiones en mi empresa anterior).
+- **Cambiado por mí:** la IA propuso DuckDB por ser más simple para el revisor; elegí PostgreSQL porque
+  no tengo experiencia con DuckDB y con Postgres me siento cómodo. Propuso Claude y otras opciones como
+  LLM; uso DeepSeek porque es el único al que tengo acceso por API (compatible con OpenAI).
+- **Entorno:** desarrollo en un contenedor en la nube sin Docker; es como mantengo al agente contenido y
+  con las dependencias que necesito. Pensé en un Postgres gratuito (Supabase, Neon), pero configurarlo
+  podía consumir tiempo, así que acepté la recomendación del agente de usar `pgserver` (Postgres
+  embebido), que no conocía.
+- **Revisión del plan:** pedí detalles del esquema propuesto y del generador de datos, que el plan no
+  explicaba. Quería entender el rango de países y el mecanismo de generación, comprobar que el esquema
+  cumplía el requisito de tablas permitidas y no permitidas para el LLM, y ver si era normalizado, como
+  es habitual en este tipo de empresas.
+- **Decidido en conjunto:** tabla `orders` plana en vez de un esquema normalizado. Lo acepté sobre todo
+  por tiempo (y porque menos joins = SQL del LLM más fiable); la idea era revisar un esquema más
+  realista si sobraba tiempo con la solución funcionando, y si no, dejarlo en "con más tiempo".
+  "Ventas" = solo pedidos `completed`; moneda única (EUR).
+- Conseguí la API key de DeepSeek y se la pasé al agente para sus primeras pruebas.
 
 ## 2. Scaffold
 - El primer `uv sync` falló: uv eligió Python 3.14 y `pgserver` no tiene wheel para esa versión.
